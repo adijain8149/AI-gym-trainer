@@ -2,6 +2,10 @@ import streamlit as st
 import os
 import time
 import pandas as pd
+from dotenv import load_dotenv, find_dotenv
+
+load_dotenv(find_dotenv())
+
 from services.auth.login_wall import render_login_wall
 from services.state.session_defaults import initial_session_defaults
 from services.config.workout_config import EXERCISE_OPTIONS
@@ -9,7 +13,7 @@ from services.ui.style_loader import load_css, inject_local_font, inject_webrtc_
 from services.persistence.exercise_repository import init_db
 from streamlit_webrtc import webrtc_streamer, WebRtcMode
 from services.vision.exercise_video_processor import VideoProcessorClass
-from services.tracking.metrics import sync_metrics_update
+from services.tracking.metrics import sync_metrics_update, finalize_workout_storage
 from services.persistence.exercise_repository import get_users_exercises
 from groq import Groq
 from services.coaching.llm import LLMCoach
@@ -70,7 +74,7 @@ def main():
 
             st.markdown("")
 
-            start_session_button = st.button("Start Workout", width="stretch", key="start_session_button")
+            start_session_button = st.button("Start Workout", use_container_width=True, key="start_session_button")
 
             if start_session_button:
                 st.session_state.exercise_type = plan_exercise
@@ -89,7 +93,10 @@ def main():
                     )
                     
                     if result:
-                        st.session_state.audio_to_play, st.session_state.coach_feedback = result
+                        voice, text, audio_id = result
+                        st.session_state.audio_to_play = voice
+                        st.session_state.coach_feedback = text
+                        st.session_state.current_audio_id = audio_id
 
                 st.session_state.last_notified_sets_completed = 0
                 st.session_state.last_notified_workout_complete = False
@@ -101,9 +108,10 @@ def main():
 
             st.info(f"**{exercise}** -- {sets} Sets / {reps} Reps")
 
-            end_session_button = st.button("End Workout", key="end_session_button", width="stretch")
+            end_session_button = st.button("End Workout", key="end_session_button", use_container_width=True)
 
             if end_session_button:
+                finalize_workout_storage()
                 st.session_state.workout_started = False
                 
                 if st.session_state.voice_pipeline:
@@ -113,7 +121,10 @@ def main():
                         metrics={}
                     )
                     if result:
-                        st.session_state.audio_to_play, st.session_state.coach_feedback = result
+                        voice, text, audio_id = result
+                        st.session_state.audio_to_play = voice
+                        st.session_state.coach_feedback = text
+                        st.session_state.current_audio_id = audio_id
 
                 st.rerun()
 
@@ -168,8 +179,15 @@ def main():
     st.title("AI Real-time GYM Coach")
     st.markdown("#### Real-time pose detection with proactive AI voice coaching")
  
+    audio_placeholder = st.empty()
+    
     if st.session_state.get("audio_to_play"):
-        autoplay_audio(st.session_state.audio_to_play)
+        # Use the unique audio ID to track if we've already played this occurrence
+        current_audio_id = st.session_state.get("current_audio_id")
+        if st.session_state.get("last_played_audio_id") != current_audio_id:
+            with audio_placeholder:
+                autoplay_audio(st.session_state.audio_to_play)
+            st.session_state.last_played_audio_id = current_audio_id
 
     if st.session_state.get("coach_feedback"):
         st.markdown("")
@@ -179,15 +197,16 @@ def main():
         st.markdown(
             """
             <div style="
-                border: 10px dashed #444;
-                border-radius: 0px;
+                border: 2px dashed #E0E0E0;
+                border-radius: 8px;
                 padding: 48px 32px;
                 text-align: center;
-                color: #888;
+                color: #666;
                 margin-top: 32px;
                 margin-bottom: 32px;
+                background-color: #F8F9FA;
             ">
-                <h2 style="color:#ccc; margin-bottom:8px;">👈 Set your workout plan</h2>
+                <h2 style="color:#262730; margin-bottom:8px;">👈 Set your workout plan</h2>
                 <p style="font-size:1.05rem;">
                     Choose your exercise, sets and reps in the sidebar,<br>
                     then click <strong>Start Workout</strong> to activate the camera and AI coach.
@@ -247,7 +266,7 @@ def main():
                 "Time (sec)": "sum"
             }).reset_index()
             agg_df.index += 1
-            st.table(agg_df, border="horizontal")
+            st.table(agg_df)
         else:
             st.info("No workout history found.")
 

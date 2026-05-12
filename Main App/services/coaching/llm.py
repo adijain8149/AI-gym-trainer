@@ -19,14 +19,26 @@ class LLMCoach:
             {"role": "user", "content": prompt}
         ]
 
-        response = self.client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=messages,
-            temperature=0.4,
-        )
+        try:
+            response = self.client.chat.completions.create(
+                model="llama-3.1-8b-instant",
+                messages=messages,
+                temperature=0.4,
+                max_tokens=100
+            )
 
-        text = response.choices[0].message.content.strip()
-        self.history.append({"role": "assistant", "content": text})
-
-        return text
+            text = response.choices[0].message.content.strip()
+            self.history.append({"role": "assistant", "content": text})
+            return text
+        except Exception as e:
+            # Fallback simple messages if AI is unavailable (e.g. rate limited)
+            fallbacks = {
+                "workout_started": "Let's go! Start your workout now.",
+                "set_completed": "Great job! Set completed.",
+                "workout_completed": "Workout finished! Excellent work today.",
+                "no_pose_detected": "Please step into the camera frame.",
+                "rep_counted": "Rep counted! Keep it up.",
+                "ongoing_form_check": f"Watch your form: {issue}" if issue else "Keep pushing, you're doing great!"
+            }
+            return fallbacks.get(event, "Keep going!")
     

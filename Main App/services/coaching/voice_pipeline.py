@@ -68,27 +68,47 @@ class VoicePipeline:
 
         now = time.time()
 
-        is_major_issue = event in ["workout_started", "set_completed", "workout_completed"]
+        is_major_issue = event in ["workout_started", "set_completed", "workout_completed", "no_pose_detected"]
 
         if not is_major_issue:
+            # Allow "no issue" feedback occasionally (every 15 seconds)
             if not issue:
-                return None
-            
-            if now - self.last_spoken_at < 5:
-                return None
+                if now - self.last_spoken_at < 15:
+                    return None
+            else:
+                # If there IS an issue, speak if at least 5 seconds passed since last speech
+                if now - self.last_spoken_at < 5:
+                    return None
             
         text = self.llm.give_feedback(event, issue)
         voice = self.tts.speak(text)
 
         self.last_spoken_at = now
 
-        return voice, text
+        # Return a unique ID (timestamp) to ensure the player knows it's a new occurrence
+        return (voice, text, now)
     
+
+import streamlit.components.v1 as components
+import base64
 
 def autoplay_audio(audio_bytes):
     if not audio_bytes:
         return
     
-    st.markdown("<style>[data-testid='stAudio'] {display: none;}</style>", unsafe_allow_html=True)
+    b64 = base64.b64encode(audio_bytes).decode()
     
-    st.audio(audio_bytes, format="audio/mp3", autoplay=True)
+    # We use a hidden iframe with a script that plays the audio.
+    # This is more robust against Streamlit's reactive reruns.
+    components.html(
+        f"""
+        <script>
+            var audio = new Audio("data:audio/mp3;base64,{b64}");
+            audio.play().catch(function(e) {{
+                console.log("Autoplay was prevented by browser:", e);
+            }});
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
